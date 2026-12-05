@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Video Studio — Voice Picker</title>
+<style>
+  :root { --bg:#0b1020; --card:#151c33; --line:#263156; --ink:#e8ecf7; --mut:#93a0c4; --acc:#e4a93c; --ok:#4cc97a; --bad:#e2565a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+  header { padding:18px 16px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:20px; } h1 small { color:var(--mut); font-weight:400; font-size:14px; }
+  main { max-width:820px; margin:0 auto; padding:16px; }
+  label { color:var(--mut); font-size:13px; display:block; margin:14px 0 4px; }
+  textarea, select { width:100%; padding:10px; background:#0e1427; border:1px solid var(--line); color:var(--ink); border-radius:8px; font:inherit; }
+  textarea { resize:vertical; min-height:68px; }
+  .controls { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  .controls > div { flex:1; min-width:140px; }
+  .hint { color:var(--mut); font-size:13px; margin-top:6px; }
+  .card { display:flex; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px; }
+  .card.sel { border-color:var(--acc); background:#1a2138; }
+  .card .meta { flex:1; min-width:0; }
+  .card .name { font-size:15px; }
+  .card .vid { color:var(--mut); font-size:12px; font-family:ui-monospace,monospace; }
+  .tag { font-size:11px; color:var(--mut); border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-left:8px; }
+  button { background:var(--acc); color:#1a1300; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  button.sec { background:#1b233f; color:var(--ink); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .st { font-size:12px; color:var(--mut); margin-top:3px; min-height:15px; }
+  .st.go{color:var(--acc);} .st.bad{color:var(--bad);} .st.ok{color:var(--ok);}
+  .picked { margin-top:18px; padding:12px; border:1px dashed var(--acc); border-radius:10px; color:var(--mut); font-size:14px; }
+  .picked b { color:var(--ink); font-family:ui-monospace,monospace; }
+</style>
+</head>
+<body>
+<header><h1>Auto Video Studio <small>— voice picker</small></h1></header>
+<main>
+  <label for="text">Sample line (includes the hard names — edit to taste)</label>
+  <textarea id="text"></textarea>
+  <div class="controls">
+    <div>
+      <label for="rate">Speed (rate)</label>
+      <select id="rate">
+        <option value="-15%">-15% (very slow)</option>
+        <option value="-10%">-10% (slow, weighty)</option>
+        <option value="-5%">-5%</option>
+        <option value="+0%" selected>+0% (normal)</option>
+        <option value="+5%">+5%</option>
+        <option value="+8%">+8%</option>
+        <option value="+12%">+12% (brisk)</option>
+      </select>
+    </div>
+    <div>
+      <label for="pitch">Pitch</label>
+      <select id="pitch">
+        <option value="-6Hz">-6 Hz (deeper)</option>
+        <option value="-3Hz">-3 Hz</option>
+        <option value="+0Hz" selected>+0 Hz (normal)</option>
+        <option value="+3Hz">+3 Hz</option>
+        <option value="+6Hz">+6 Hz (brighter)</option>
+      </select>
+    </div>
+    <div class="hint" style="flex:2">The ★ voices flow the smoothest (least robotic pausing). Try a smooth voice at <b>-5%</b> or <b>+0%</b>. Play each, then <b>Choose</b> — your pick (voice + speed + pitch) shows at the bottom.</div>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="picked" id="picked">No voice chosen yet. Click <b>Play</b> on a card, then <b>Choose</b> the one you like.</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const textEl = $("#text"), rateEl = $("#rate"), pitchEl = $("#pitch"), listEl = $("#list"), pickedEl = $("#picked");
+const DEFAULT_TEXT = "Just before dawn, the harbour bell rang three times. Nobody had rung it in forty years — and the lighthouse keeper swore he was asleep. So who climbed the tower in the dark? The answer was stranger than anyone guessed.";
+textEl.value = DEFAULT_TEXT;
+let audio = null, chosen = null;
+
+async function play(v, btn, stEl){
+  if (audio){ audio.pause(); audio = null; }
+  stEl.textContent = "synthesising…"; stEl.className = "st go"; btn.disabled = true;
+  const url = "/tts?voice=" + encodeURIComponent(v.id)
+    + "&rate=" + encodeURIComponent(rateEl.value)
+    + "&pitch=" + encodeURIComponent(pitchEl.value)
+    + "&text=" + encodeURIComponent(textEl.value.trim());
+  try {
+    const r = await fetch(url);
+    if (!r.ok){ stEl.textContent = "✗ " + r.status + " " + (await r.text()); stEl.className="st bad"; btn.disabled=false; return; }
+    const blob = await r.blob();
+    audio = new Audio(URL.createObjectURL(blob));
+    audio.onended = () => { stEl.textContent = "done"; stEl.className="st ok"; };
+    audio.play();
+    stEl.textContent = "▶ playing…"; stEl.className = "st ok";
+  } catch(e){ stEl.textContent = "✗ " + e; stEl.className="st bad"; }
+  btn.disabled = false;
+}
+
+function choose(v){
+  chosen = v;
+  document.querySelectorAll(".card").forEach(c => c.classList.toggle("sel", c.dataset.id === v.id));
+  pickedEl.innerHTML = "Chosen: <b>" + v.id + "</b> · speed <b>" + rateEl.value
+    + "</b> · pitch <b>" + pitchEl.value + "</b> — copy these three into the video spec.";
+}
+
+async function load(){
+  const voices = await (await fetch("/voices")).json();
+  listEl.innerHTML = "";
+  for (const v of voices){
+    const c = document.createElement("div"); c.className = "card"; c.dataset.id = v.id;
+    const meta = document.createElement("div"); meta.className = "meta";
+    meta.innerHTML = "<div class='name'>" + v.label + "<span class='tag'>" + v.tag + "</span></div>"
+      + "<div class='vid'>" + v.id + "</div>";
+    const st = document.createElement("div"); st.className = "st";
+    meta.appendChild(st);
+    const playBtn = document.createElement("button"); playBtn.textContent = "▶ Play";
+    playBtn.onclick = () => play(v, playBtn, st);
+    const pickBtn = document.createElement("button"); pickBtn.className = "sec"; pickBtn.textContent = "Choose";
+    pickBtn.onclick = () => choose(v);
+    c.appendChild(meta); c.appendChild(playBtn); c.appendChild(pickBtn);
+    listEl.appendChild(c);
+  }
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+edge-tts==7.3.1          # 6.x sent a stale Sec-MS-GEC token -> 403 from the voice endpoint
+faster-whisper==1.0.3
+requests>=2.32          # faster-whisper imports it directly; newer huggingface_hub no longer pulls it in
+PyYAML==6.0.2
+Pillow>=10             # pipeline/scenes.py draws coded scenes

@@ -1,0 +1,91 @@
+name: Render private job
+
+# A job is a push to the `jobs` branch: main plus one commit holding job.json
+# ({"content_sha": "<commit in the private content repo>"}). Nothing about the
+# video itself is public: the spec is named in that private commit's message
+# ([render videos/<name>.yml], optional [publish]); the build log and the
+# output are encrypted with age to the owner's keys (keys/*.age.pub) before
+# they leave the runner.
+on:
+  push:
+    branches: [jobs]
+
+permissions:
+  contents: write          # attach the encrypted result to the "outputs" release
+
+concurrency:
+  group: private-job
+  cancel-in-progress: false
+
+env:
+  CONTENT_REPO: ${{ vars.CONTENT_REPO }}     # owner/name of the private repo
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Read the job
+        id: job
+        run: |
+          sha=$(python3 -c "import json;print(json.load(open('job.json'))['content_sha'])")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "bad job"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Fetch the private content (read key)
+        env:
+          CONTENT_KEY: ${{ secrets.CONTENT_KEY }}
+          SHA: ${{ steps.job.outputs.sha }}
+        run: |
+          set -e
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$CONTENT_KEY" > ~/.ssh/content && chmod 600 ~/.ssh/content
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+          git init -q content && cd content
+          git remote add origin "git@github.com:${CONTENT_REPO}.git"
+          git fetch -q --depth 1 origin "$SHA" && git checkout -q FETCH_HEAD
+          msg=$(git log -1 --format=%B)
+          spec=$(printf '%s' "$msg" | sed -n 's/.*\[render \(videos\/[A-Za-z0-9._-]*\.yml\)\].*/\1/p' | head -1)
+          [ -n "$spec" ] && [ -f "$spec" ] || { echo "no [render videos/<name>.yml] marker"; exit 1; }
+          echo "SPEC=$spec" >> "$GITHUB_ENV"
+          case "$msg" in *"[publish]"*) echo "PUBLISH=1" >> "$GITHUB_ENV";; esac
+          rm -rf pipeline && cp -r ../pipeline .      # this repo's engine wins
+      - uses: ./.github/actions/setup-engine
+        with: { workdir: content }
+      - name: Render (log kept private)
+        working-directory: content
+        run: |
+          set -o pipefail
+          mkdir -p out
+          if python pipeline/build.py "$SPEC" > out/build.log 2>&1; then echo "render ok"; else echo "render FAILED (log is in the encrypted result)"; echo FAILED=1 >> "$GITHUB_ENV"; fi
+      - name: Encrypt and attach
+        working-directory: content
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          sudo apt-get install -y -qq age > /dev/null
+          rcpt=(); for k in ../keys/*.age.pub; do rcpt+=(-r "$(cat "$k")"); done
+          name="job-${GITHUB_RUN_ID}.tar.age"
+          tar -C out -cf - . | age "${rcpt[@]}" -o "../$name"
+          gh release view outputs >/dev/null 2>&1 || gh release create outputs --prerelease --title outputs --notes "Encrypted job results. Only the owner's keys open them."
+          gh release upload outputs "../$name" --clobber
+          # keep the newest 6 results
+          gh release view outputs --json assets -q '.assets|sort_by(.createdAt)|reverse|.[6:]|.[].name' | while read -r a; do gh release delete-asset outputs "$a" -y; done
+          echo "result: $name"
+      - name: Hand over for publishing
+        if: env.PUBLISH == '1' && env.FAILED != '1'
+        working-directory: content
+        run: |
+          set -e
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+          git fetch -q --depth 1 origin main && git checkout -q -B main FETCH_HEAD
+          mkdir -p publish-queue
+          printf '{"asset": "job-%s.tar.age", "spec": "%s"}\n' "$GITHUB_RUN_ID" "$SPEC" > "publish-queue/${GITHUB_RUN_ID}.json"
+          git add publish-queue && git -c user.name=auto-video-studio -c user.email=bot@users.noreply.github.com commit -qm "publish job ${GITHUB_RUN_ID}"
+          git push -q origin main
+      - name: Fail if the render failed
+        if: env.FAILED == '1'
+        run: exit 1

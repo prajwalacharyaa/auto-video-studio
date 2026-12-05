@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Video Studio — Analytics</title>
+<style>
+  :root { --bg:#0b1020; --card:#151c33; --line:#263156; --ink:#e8ecf7; --mut:#93a0c4; --acc:#e4a93c; --ok:#4cc97a; --bad:#e2565a; --warn:#e4a93c; --go:#5a9bff; }
+  *{box-sizing:border-box;} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif;}
+  header{padding:18px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;}
+  h1{margin:0;font-size:20px;} h1 small{color:var(--mut);font-weight:400;font-size:14px;}
+  a{color:var(--go);text-decoration:none;} main{max-width:900px;margin:0 auto;padding:16px;}
+  .vid{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px;}
+  .vt{font-size:17px;font-weight:600;margin:0 0 2px;}
+  .sub{color:var(--mut);font-size:13px;margin-bottom:12px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;}
+  .kpi{background:#0e1427;border:1px solid var(--line);border-radius:8px;padding:9px 11px;}
+  .kpi .l{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.04em;}
+  .kpi .v{font-size:19px;font-weight:700;margin-top:2px;} .kpi .v small{font-size:12px;color:var(--mut);font-weight:400;}
+  .flags{margin-top:12px;display:flex;flex-direction:column;gap:6px;}
+  .flag{border-radius:8px;padding:8px 11px;font-size:13px;border:1px solid var(--line);}
+  .flag.warn{background:#2a230f;border-color:#5b4a1f;color:#f2cf7a;}
+  .flag.info{background:#0e1427;color:var(--mut);}
+  .flag.ok{background:#12251a;border-color:#1f5b3a;color:#8fe0ac;}
+  .flag b{font-family:ui-monospace,monospace;font-size:11px;opacity:.8;margin-right:6px;}
+  .pill{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;background:#1b233f;border:1px solid var(--line);color:var(--mut);}
+  .pill.pub{color:var(--ok);border-color:#1f5b3a;} .pill.priv{color:var(--mut);}
+  svg{display:block;width:100%;height:70px;margin-top:12px;background:#0e1427;border-radius:8px;}
+  .note{color:var(--mut);font-size:14px;} button{background:#1b233f;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Analytics <small id="chan">—</small></h1>
+  <div><a href="/">← Upload</a> &nbsp; <button id="reload">Refresh</button></div>
+</header>
+<main>
+  <div id="meta" class="note">Loading…</div>
+  <div id="list"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const fmt=n=> n==null?"—": (n>=1000? (n/1000).toFixed(1)+"k": (""+Math.round(n)));
+const pct=n=> n==null?"—": n.toFixed(1)+"%";
+const dur=s=> s==null?"—": Math.floor(s/60)+":"+String(Math.round(s%60)).padStart(2,"0");
+
+function curve(points){
+  if(!points||points.length<2) return "";
+  const W=880,H=70,pad=2;
+  const xs=points.map(p=>p[0]), ys=points.map(p=>Math.min(1.2,p[1]));
+  const maxY=Math.max(1,...ys);
+  const X=x=>pad+x*(W-2*pad), Y=y=>H-pad-(y/maxY)*(H-2*pad);
+  let d="M"+X(points[0][0])+","+Y(ys[0]);
+  for(let i=1;i<points.length;i++) d+=" L"+X(points[i][0])+","+Y(ys[i]);
+  const area=d+" L"+X(points[points.length-1][0])+","+H+" L"+X(points[0][0])+","+H+" Z";
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${area}" fill="#5a9bff22"/><path d="${d}" fill="none" stroke="#5a9bff" stroke-width="2"/></svg>`;
+}
+
+function card(v){
+  const kpis=[
+    ["Views", fmt(v.views ?? v.views_total)],
+    ["Impressions", fmt(v.impressions)],
+    ["CTR", v.ctr==null?"—":v.ctr.toFixed(1)+"%"],
+    ["Avg % viewed", pct(v.avg_pct_viewed)],
+    ["Avg duration", dur(v.avg_duration)],
+    ["Ret. @0:30", pct(v.early_retention)],
+    ["Subs", v.subs_gained==null?"—":"+"+v.subs_gained],
+  ].map(k=>`<div class="kpi"><div class="l">${k[0]}</div><div class="v">${k[1]}</div></div>`).join("");
+  const flags=(v.flags||[]).map(f=>`<div class="flag ${f[0]}"><b>${f[1]}</b>${f[2]}</div>`).join("");
+  const pub=v.privacy==="public";
+  return `<div class="vid">
+    <div class="vt">${v.title}</div>
+    <div class="sub"><span class="pill ${pub?'pub':'priv'}">${v.privacy}</span> · published ${v.publishedAt} · ${dur(v.duration)}</div>
+    <div class="grid">${kpis}</div>
+    ${curve(v.retention)}
+    <div class="flags">${flags}</div>
+  </div>`;
+}
+
+async function load(){
+  $("#meta").textContent="Loading…"; $("#list").innerHTML="";
+  try{
+    const r=await fetch("/analytics-data"); const d=await r.json();
+    if(d.note && !(d.videos||[]).length){ $("#meta").textContent=d.note; return; }
+    $("#chan").textContent = d.channel? "— "+d.channel : "";
+    $("#meta").innerHTML = `Updated <b>${d.generated||"?"}</b> · ${(d.videos||[]).length} videos`;
+    $("#list").innerHTML = (d.videos||[]).map(card).join("") || '<div class="note">No videos yet.</div>';
+  }catch(e){ $("#meta").textContent="Could not load analytics: "+e; }
+}
+$("#reload").onclick=load;
+load();
+</script>
+</body>
+</html>

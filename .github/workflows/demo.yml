@@ -1,0 +1,25 @@
+name: Render demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [pipeline/**, videos/demo-*.yml, .github/workflows/demo.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/setup-engine
+      - name: Render
+        run: python pipeline/build.py videos/demo-lighthouse.yml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-lighthouse
+          path: out/*.mp4
+          retention-days: 7

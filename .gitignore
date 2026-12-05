@@ -1,0 +1,11 @@
+out/
+*.mp4
+__pycache__/
+*.pyc
+.venv/
+assets/music/
+assets/sfx/
+uploads/
+voicepicker/cache/
+.ttscache/
+node_modules/

@@ -1,0 +1,26 @@
+name: Set up the engine
+description: ffmpeg, Python deps and the generated sound library
+inputs:
+  workdir:
+    description: folder holding pipeline/ and assets/
+    default: "."
+runs:
+  using: composite
+  steps:
+    - name: Install ffmpeg
+      shell: bash
+      run: |
+        set -e
+        url=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+        curl -fsSL --retry 3 -o /tmp/ffmpeg.tar.xz "$url"
+        tar xf /tmp/ffmpeg.tar.xz -C /tmp
+        sudo cp /tmp/ffmpeg-*/bin/ffmpeg /tmp/ffmpeg-*/bin/ffprobe /usr/local/bin/
+    - uses: actions/setup-python@v5
+      with: { python-version: "3.12" }
+    - name: Python deps
+      shell: bash
+      run: pip install -q -r "$GITHUB_WORKSPACE/pipeline/requirements.txt"
+    - name: Sound library
+      shell: bash
+      working-directory: ${{ inputs.workdir }}
+      run: python pipeline/sound_lib.py > /dev/null

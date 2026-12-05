@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Video Studio</title>
+<style>
+  :root { --bg:#0b1020; --card:#151c33; --line:#263156; --ink:#e8ecf7; --mut:#93a0c4; --acc:#e4a93c; --ok:#4cc97a; --bad:#e2565a; --go:#5a9bff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+  header { padding:18px 16px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:20px; } h1 small { color:var(--mut); font-weight:400; font-size:14px; }
+  h2 { font-size:15px; color:var(--mut); margin:26px 0 6px; font-weight:600; letter-spacing:.02em; }
+  main { max-width:900px; margin:0 auto; padding:16px; }
+  label { color:var(--mut); font-size:13px; display:block; margin:12px 0 4px; }
+  select, input[type=text] { width:100%; padding:10px; background:#0e1427; border:1px solid var(--line); color:var(--ink); border-radius:8px; font-size:15px; }
+  .drop { margin-top:12px; border:2px dashed var(--line); border-radius:12px; padding:24px 16px; text-align:center; color:var(--mut); cursor:pointer; transition:.15s; }
+  .drop.hot { border-color:var(--acc); color:var(--ink); background:#121a30; }
+  .card { display:flex; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-top:10px; }
+  .card img { width:64px; height:64px; object-fit:cover; border-radius:6px; background:#0e1427; flex:none; }
+  .card .meta { flex:1; min-width:0; } .card .name { width:100%; padding:6px 8px; font-size:14px; }
+  .card .sz { color:var(--mut); font-size:12px; margin-top:4px; }
+  .st { font-size:13px; white-space:nowrap; } .st.ok{color:var(--ok);} .st.bad{color:var(--bad);} .st.go{color:var(--go);}
+  button { background:var(--acc); color:#1a1300; border:0; border-radius:8px; padding:10px 16px; font-weight:600; cursor:pointer; font-size:15px; }
+  button.sec { background:#1b233f; color:var(--ink); border:1px solid var(--line); }
+  button.big { padding:13px 22px; font-size:16px; } button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:10px; align-items:center; margin-top:14px; flex-wrap:wrap; }
+  .hint { color:var(--mut); font-size:13px; margin-top:6px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:20px; font-size:12px; background:#1b233f; border:1px solid var(--line); color:var(--mut); }
+  .pill.ok{ color:var(--ok); border-color:#1f5b3a; } .pill.bad{ color:var(--bad); border-color:#5b2430; }
+  #thumbwrap .card .rm, .imgrow .rm { background:#2a1620; color:var(--bad); border:1px solid #5b2430; border-radius:8px; padding:6px 10px; font-size:13px; cursor:pointer; }
+  .imgrow { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding:6px 2px; font-size:14px; color:var(--mut); }
+  .imgrow b { color:var(--ink); font-weight:500; word-break:break-all; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-top:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.t { color:var(--acc); white-space:nowrap; font-variant-numeric:tabular-nums; width:92px; }
+  td.sh { color:var(--mut); font-size:11px; white-space:nowrap; }
+  .hide { display:none; }
+  .big-note { font-size:14px; }
+</style>
+</head>
+<body>
+<header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <h1 style="margin:0;font-size:20px">Auto Video Studio <small style="color:#93a0c4;font-weight:400;font-size:14px">— video pipeline</small></h1>
+  <a href="/analytics" style="color:#5a9bff;text-decoration:none">📊 Analytics →</a>
+</header>
+<main>
+  <label for="channel">Channel</label>
+  <select id="channel">
+    <option value="all">All channels</option>
+  </select>
+
+  <label for="story">Story</label>
+  <select id="story"><option value="">Loading…</option></select>
+
+  <div id="panel" class="hide">
+    <div class="row" style="margin-top:10px">
+      <span class="pill" id="pProj">—</span>
+      <span class="pill" id="pImgs">—</span>
+      <span class="pill" id="pThumb">—</span>
+    </div>
+
+    <h2>🖼️ Thumbnail <span style="font-weight:400">— one per video</span></h2>
+    <div id="thumbwrap"></div>
+    <div class="hint">1280×720, 16:9, under 2 MB (jpg/png). Remove it to upload a different one.</div>
+
+    <h2>🎬 Scene images</h2>
+    <div class="hint">Keep Flow's filenames — Automate maps them to scenes. Drop a <b>.zip</b> or individual images; add/remove freely.</div>
+    <div id="zipdrop" class="drop">Drop a <b>.zip</b> of images here, or click</div>
+    <input id="zipfile" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+    <div id="zipstatus" class="hint"></div>
+    <div id="drop" class="drop">Drop individual images here, or click</div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <div id="list"></div>
+    <div class="row"><button id="up" class="sec">Upload selected</button></div>
+
+    <h2>On the server for this story</h2>
+    <div id="srv"><div class="imgrow"><span>—</span></div></div>
+
+    <div class="row" style="margin-top:22px">
+      <button id="scriptBtn" class="sec">📜 Script</button>
+      <button id="autoBtn" class="big">🚀 Automate</button>
+      <span id="autoMsg" class="hint"></span>
+    </div>
+
+    <div id="scriptBox" class="box hide"></div>
+    <div id="preflight" class="box hide"></div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let STORY = null;           // {name, project, thumbnail_id, ...}
+let items = [];             // staged image files to upload
+const fmt = n => n>1048576 ? (n/1048576).toFixed(1)+" MB" : (n/1024).toFixed(0)+" KB";
+
+async function jget(u){ const r = await fetch(u); if(!r.ok) throw new Error(r.status); return r.json(); }
+
+// ---- stories ----
+let ALL_STORIES = [];
+function renderStories(){
+  const sel = $("#story");
+  const ch = $("#channel").value;
+  const list = ALL_STORIES.filter(s => ch === "all" || s.channel === ch);
+  sel.innerHTML = '<option value="">— pick a story —</option>'
+    + list.map(s => `<option value="${s.name}">${s.title} (${s.name})</option>`).join("");
+  $("#panel").classList.add("hide");
+}
+async function loadStories(){
+  try{
+    ALL_STORIES = await jget("/stories");
+    const chs = [...new Set(ALL_STORIES.map(s => s.channel))].sort();
+    $("#channel").innerHTML = '<option value="all">All channels</option>'
+      + chs.map(c => `<option value="${c}">${c}</option>`).join("");
+    // remember the last channel choice per browser
+    try{ const c = localStorage.getItem("ch"); if(c) $("#channel").value = c; }catch(e){}
+    renderStories();
+  }catch(e){ $("#story").innerHTML = '<option value="">failed to load</option>'; }
+}
+$("#channel").onchange = e => {
+  try{ localStorage.setItem("ch", e.target.value); }catch(err){}
+  renderStories();
+};
+$("#story").onchange = e => { const n=e.target.value; if(n) selectStory(n); else $("#panel").classList.add("hide"); };
+
+async function selectStory(name){
+  STORY = await jget("/story?name="+encodeURIComponent(name));
+  $("#panel").classList.remove("hide");
+  $("#scriptBox").classList.add("hide");
+  $("#preflight").classList.add("hide");
+  items = []; renderStaged();
+  refresh();
+}
+
+async function refresh(){
+  STORY = await jget("/story?name="+encodeURIComponent(STORY.name));
+  $("#pProj").textContent = "project: " + STORY.project;
+  const imgs = STORY.images || [];
+  $("#pImgs").textContent = imgs.length + " images · " + STORY.matched + "/" + STORY.total_slots + " scenes matched";
+  $("#pImgs").className = "pill " + (STORY.matched===STORY.total_slots ? "ok" : "");
+  $("#pThumb").textContent = STORY.thumbnail ? "thumbnail ✓" : "no thumbnail";
+  $("#pThumb").className = "pill " + (STORY.thumbnail ? "ok":"bad");
+  renderThumb(); renderServer(imgs);
+}
+
+// ---- thumbnail ----
+function renderThumb(){
+  const w = $("#thumbwrap");
+  if (STORY.thumbnail){
+    w.innerHTML = `<div class="card"><img src="/list" style="display:none">
+      <div class="meta"><b style="color:var(--ok)">✓ uploaded</b>
+      <div class="sz">thumbnails/${STORY.thumbnail_id}</div></div>
+      <button class="rm" id="thumbRm">Remove</button></div>`;
+    $("#thumbRm").onclick = async () => {
+      for (const ext of ["jpg","jpeg","png"]){
+        await fetch("/delete?path="+encodeURIComponent("thumbnails/"+STORY.thumbnail_id+"."+ext), {method:"DELETE"});
+      }
+      refresh();
+    };
+  } else {
+    w.innerHTML = `<div class="drop" id="thumbdrop">Drop the thumbnail here, or click</div>
+      <input id="thumbfile" type="file" accept="image/jpeg,image/png" hidden>`;
+    const d=$("#thumbdrop"), f=$("#thumbfile");
+    d.onclick=()=>f.click(); f.onchange=()=>{ sendThumb(f.files[0]); f.value=""; };
+    hot(d, e => sendThumb(e.dataTransfer.files[0]));
+  }
+}
+async function sendThumb(file){
+  if(!file) return;
+  if(!/^image\/(jpeg|png)$/.test(file.type)){ alert("Thumbnail must be JPG or PNG"); return; }
+  if(file.size > 2*1024*1024){ alert("Too big ("+fmt(file.size)+") — YouTube limit is 2 MB"); return; }
+  const ext = file.type==="image/png" ? "png":"jpg";
+  const r = await fetch("/upload?path="+encodeURIComponent("thumbnails/"+STORY.thumbnail_id+"."+ext), {method:"PUT", body:file});
+  if(r.ok) refresh(); else alert("thumbnail upload failed: "+r.status);
+}
+
+// ---- scene images ----
+function renderServer(imgs){
+  const el = $("#srv");
+  if(!imgs.length){ el.innerHTML = '<div class="imgrow"><span>(none yet)</span></div>'; return; }
+  el.innerHTML = "";
+  imgs.forEach(n => {
+    const row = document.createElement("div"); row.className="imgrow";
+    row.innerHTML = `<b>${n}</b>`;
+    const rm = document.createElement("button"); rm.className="rm"; rm.textContent="✕";
+    rm.onclick = async () => { await fetch("/delete?path="+encodeURIComponent(STORY.project+"/"+n), {method:"DELETE"}); refresh(); };
+    row.appendChild(rm); el.appendChild(row);
+  });
+}
+function addFiles(fs){ for(const f of fs) items.push({file:f,name:f.name}); renderStaged(); }
+function renderStaged(){
+  const el=$("#list"); el.innerHTML="";
+  items.forEach(it=>{
+    const c=document.createElement("div"); c.className="card";
+    const img=document.createElement("img"); if(it.file.type.startsWith("image/")) img.src=URL.createObjectURL(it.file);
+    const meta=document.createElement("div"); meta.className="meta";
+    meta.innerHTML=`<div class="name">${it.name}</div><div class="sz">${fmt(it.file.size)}</div>`;
+    const st=document.createElement("div"); st.className="st "+(it.cls||""); st.textContent=it.status||"";
+    c.append(img,meta,st); el.appendChild(c); it.stEl=st;
+  });
+}
+async function uploadStaged(){
+  for(const it of items){
+    if(it.cls==="ok") continue;
+    it.stEl.textContent="…"; it.stEl.className="st go";
+    try{
+      const r=await fetch("/upload?path="+encodeURIComponent(STORY.project+"/"+it.name), {method:"PUT", body:it.file});
+      if(r.ok){ it.cls="ok"; it.stEl.textContent="✓"; it.stEl.className="st ok"; }
+      else { it.stEl.textContent="✗ "+r.status; it.stEl.className="st bad"; }
+    }catch(e){ it.stEl.textContent="✗"; it.stEl.className="st bad"; }
+  }
+  items = items.filter(it=>it.cls!=="ok"); renderStaged(); refresh();
+}
+async function sendZip(file){
+  if(!file) return;
+  if(!/\.zip$/i.test(file.name)){ $("#zipstatus").textContent="Not a .zip"; return; }
+  $("#zipstatus").textContent="Uploading & extracting "+file.name+" ("+fmt(file.size)+")…";
+  try{
+    const r=await fetch("/upload-zip?path="+encodeURIComponent(STORY.project), {method:"PUT", body:file});
+    const j=await r.json();
+    $("#zipstatus").innerHTML = r.ok ? ("✓ extracted <b>"+j.extracted.length+"</b>"+(j.skipped.length?(" · skipped "+j.skipped.length):"")) : ("✗ "+r.status);
+    refresh();
+  }catch(e){ $("#zipstatus").textContent="✗ "+e; }
+}
+
+// ---- script ----
+$("#scriptBtn").onclick = async () => {
+  const box=$("#scriptBox");
+  if(!box.classList.contains("hide")){ box.classList.add("hide"); return; }
+  const s = await jget("/script?name="+encodeURIComponent(STORY.name));
+  let html = `<div class="big-note"><b>${s.title}</b> — estimated length <b>${s.total}</b> <span class="hint">(timings are estimates until the real render)</span></div><table>`;
+  for(const r of s.rows){
+    html += `<tr><td class="t">${r.start}–${r.end}</td><td>${r.say}</td><td class="sh">${r.shots.join(" · ")}</td></tr>`;
+  }
+  box.innerHTML = html+"</table>"; box.classList.remove("hide");
+};
+
+// ---- automate (preflight -> confirm) ----
+$("#autoBtn").onclick = async () => {
+  $("#autoMsg").textContent="Checking…";
+  const r = await fetch("/automate?name="+encodeURIComponent(STORY.name), {method:"POST"});
+  const p = await r.json();
+  $("#autoMsg").textContent="";
+  if(!r.ok){ $("#autoMsg").innerHTML='<span style="color:var(--bad)">'+(p.error||r.status)+'</span>'; return; }
+  const miss = p.missing.length ? `<div style="color:var(--bad)">Missing ${p.missing.length} scenes: ${p.missing.join(", ")}</div>` : `<div style="color:var(--ok)">All ${p.total_slots} scenes matched ✓</div>`;
+  const unm = p.unmatched.length ? `<div class="hint">${p.unmatched.length} uploaded image(s) didn't match any scene and will be ignored.</div>` : "";
+  const th  = p.thumbnail ? `<div style="color:var(--ok)">Thumbnail ✓</div>` : `<div style="color:var(--bad)">No thumbnail — will publish without one</div>`;
+  const box=$("#preflight");
+  box.innerHTML = `<div class="big-note"><b>Pre-flight for “${p.title}”</b></div>
+    <div style="margin-top:8px">Matched <b>${p.matched}/${p.total_slots}</b> scene images.</div>
+    ${miss}${unm}${th}
+    <div class="hint" style="margin-top:8px">Confirm to commit these to the repo and kick off GitHub: it will render and upload a <b>private YouTube draft</b> (captions + thumbnail).</div>
+    <div class="row"><button id="confirmBtn" class="big">✅ Confirm &amp; publish draft</button>
+    <button id="cancelBtn" class="sec">Cancel</button></div>
+    <div id="confirmMsg" class="hint"></div>`;
+  box.classList.remove("hide");
+  $("#cancelBtn").onclick = () => box.classList.add("hide");
+  $("#confirmBtn").onclick = async () => {
+    $("#confirmBtn").disabled=true; $("#confirmMsg").textContent="Committing & pushing…";
+    const rr = await fetch("/automate?name="+encodeURIComponent(STORY.name)+"&confirm=1", {method:"POST"});
+    const j = await rr.json();
+    if(rr.ok){ $("#confirmMsg").innerHTML=`<span style="color:var(--ok)">✓ Pushed <b>${j.commit}</b> (${j.placed} files). GitHub is rendering + publishing the draft now — check Actions, then YouTube Studio.</span>`; }
+    else { $("#confirmMsg").innerHTML=`<span style="color:var(--bad)">✗ ${j.error||rr.status}: ${j.detail||""}</span>`; $("#confirmBtn").disabled=false; }
+  };
+};
+
+// ---- dnd helper ----
+function hot(el, onDrop){
+  ["dragenter","dragover"].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.add("hot");}));
+  ["dragleave","drop"].forEach(ev=>el.addEventListener(ev,e=>{e.preventDefault();el.classList.remove("hot");}));
+  el.addEventListener("drop", e=>onDrop(e));
+}
+$("#drop").onclick=()=>$("#file").click();
+$("#file").onchange=()=>{ addFiles($("#file").files); $("#file").value=""; };
+hot($("#drop"), e=>addFiles(e.dataTransfer.files));
+$("#zipdrop").onclick=()=>$("#zipfile").click();
+$("#zipfile").onchange=()=>{ sendZip($("#zipfile").files[0]); $("#zipfile").value=""; };
+hot($("#zipdrop"), e=>sendZip(e.dataTransfer.files[0]));
+$("#up").onclick=uploadStaged;
+
+loadStories();
+</script>
+</body>
+</html>

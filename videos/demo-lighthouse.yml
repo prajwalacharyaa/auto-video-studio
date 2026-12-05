@@ -1,0 +1,41 @@
+# Demo: a 30-second vertical Short drawn entirely in code (pipeline/scenes.py).
+# No images, no music files to download: the sound library is generated in CI.
+title: "The Bell Nobody Rang"
+format: short
+burn_captions: true
+voice: en-US-AndrewMultilingualNeural
+rate: "+5%"
+pitch: "-3Hz"
+
+music: assets/music/tension.mp3
+music_volume: 0.05
+transition: assets/sfx/swish.mp3
+transition_volume: 0.16
+
+cast:
+  keeper: {body: [30, 80, 140], hat: none, label: "THE KEEPER"}
+  mayor:  {body: [120, 40, 60], hat: crown, label: "THE MAYOR"}
+
+youtube:
+  title: "The Bell Nobody Rang #Shorts"
+  privacy: private
+  category: "24"
+  tags: [lighthouse, mystery, short story]
+  description: |
+    A short made by Auto Video Studio: script as data, voice, captions, scenes and mix all generated.
+
+segments:
+  - say: Just before dawn, the harbour bell rang three times.
+    scene: {bg: street_night, chars: [{id: keeper, speaking: false}], title: THE HARBOUR - 1820}
+  - say: Nobody had rung that bell in forty years.
+    scene: {bg: dark, chars: [{id: keeper, speaking: true}]}
+  - say: Who climbed the tower? Tell me the truth, keeper!
+    voice: en-GB-RyanNeural
+    scene: {bg: gates, chars: [{id: mayor, speaking: true}, {id: keeper, speaking: false}]}
+  - say: I was asleep, sir. I swear it.
+    voice: en-US-BrianMultilingualNeural
+    scene: {bg: gates, chars: [{id: mayor, speaking: false}, {id: keeper, speaking: true}]}
+  - say: At sunrise they found the answer. A gull, tangled in the rope, pulling for its life.
+    scene: {bg: dawn, chars: [{id: keeper, speaking: false}, {id: mayor, speaking: false}], title: SUNRISE}
+  - say: The keeper set it free. And the bell has rung for luck every year since.
+    scene: {bg: dawn, chars: [{id: keeper, speaking: true}]}
