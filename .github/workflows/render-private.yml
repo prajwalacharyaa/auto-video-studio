@@ -61,8 +61,8 @@ jobs:
           msg=$(git log -1 --format=%B)
           spec=$(printf '%s' "$msg" | sed -n 's/.*\[render \(videos\/[A-Za-z0-9._-]*\.yml\)\].*/\1/p' | head -1)
           [ -n "$spec" ] && [ -f "$spec" ] || { echo "no [render videos/<name>.yml] marker"; exit 1; }
-          echo "SPEC=$spec" >> "$GITHUB_ENV"
-          case "$msg" in *"[publish]"*) echo "PUBLISH=1" >> "$GITHUB_ENV";; esac
+          printf '%s' "$spec" > "$RUNNER_TEMP/spec"     # a file, not $GITHUB_ENV: env vars are printed in public logs
+          case "$msg" in *"[publish]"*) touch "$RUNNER_TEMP/publish";; esac
           mkdir -p pipeline && cp -rn ../pipeline/. pipeline/   # the content repo's own pipeline files win; the engine fills the gaps
       - uses: ./.github/actions/setup-engine
         id: setup
@@ -73,7 +73,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p out
-          if python pipeline/build.py "$SPEC" > out/build.log 2>&1; then echo "render ok"; else echo "render FAILED (log is in the encrypted result)"; echo FAILED=1 >> "$GITHUB_ENV"; fi
+          if python pipeline/build.py "$(cat "$RUNNER_TEMP/spec")" > out/build.log 2>&1; then echo "render ok"; else echo "render FAILED (log is in the encrypted result)"; echo FAILED=1 >> "$GITHUB_ENV"; fi
       - name: Encrypt and attach
         id: encrypt
         working-directory: content
@@ -94,12 +94,14 @@ jobs:
           echo "result: $name"
       - name: Hand over for publishing
         id: handover
-        if: env.PUBLISH == '1' && env.FAILED != '1'
+        if: env.FAILED != '1'
         working-directory: content
         run: |
           exec > >(tee -a "$RUNNER_TEMP/steps.log") 2>&1
           set -e
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+          [ -f "$RUNNER_TEMP/publish" ] || { echo "not a publish job"; exit 0; }
+          SPEC=$(cat "$RUNNER_TEMP/spec")
           git fetch -q --depth 1 origin main && git checkout -q -B main FETCH_HEAD
           mkdir -p publish-queue
           printf '{"asset": "job-%s.tar.age", "spec": "%s"}\n' "$GITHUB_RUN_ID" "$SPEC" > "publish-queue/${GITHUB_RUN_ID}.json"
