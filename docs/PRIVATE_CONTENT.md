@@ -27,3 +27,19 @@ in public:
 Settings this needs here: variable `CONTENT_REPO` (owner/name), secret
 `CONTENT_KEY`. Workflows here only run on pushes by people with write access,
 never on pull requests from forks, so the secret is never exposed to strangers.
+
+## 3D shorts, split across machines
+
+A 3D short (`shorts3d/`) renders far slower than the 2D pipeline, so it is split:
+
+1. **The job.** Same as above, pushed to the `jobs3d` branch. The private commit's
+   message names a project folder, `[render3d shorts3d/<name>]`, holding `src/`
+   (scene code, installed as `shorts3d/src/videos/<name>`), `voice/` (voice.wav,
+   words.json) and `audio/mix.py` (the soundtrack, built with `shorts3d/audio/`).
+2. **The render.** `render3d-private.yml` runs 20 machines at once, each
+   rendering an equal slice of the frames (`shorts3d/scripts/render-range.mjs`);
+   one more machine mixes the sound. Public logs show only frame counts.
+3. **The result.** Every slice, its log and the soundtrack are encrypted with age
+   to `keys/` and attached to a pre-release `r3d-<run id>` (the newest three runs
+   are kept). The owner's machine downloads them, decrypts, joins the slices
+   without re-encoding and adds the sound.

@@ -1,0 +1,145 @@
+name: Render private 3D short
+
+# A job is a push to the `jobs3d` branch: main plus one commit holding job.json ({"content_sha": "<commit in the
+# private content repo>"}). That private commit's message names the project ([render3d shorts3d/<name>]); the project
+# folder holds src/ (the scene code, copied to shorts3d/src/videos/<name>), voice/ and audio/mix.py. The frames are
+# split across PARTS machines; every slice and the soundtrack are encrypted with age to keys/*.age.pub before they
+# leave the runner and attached to a release r3d-<run id>. The owner's machine joins them (avs-fetch3d).
+on:
+  push:
+    branches: [jobs3d]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: private-3d
+  cancel-in-progress: false
+
+env:
+  CONTENT_REPO: ${{ vars.CONTENT_REPO }}
+  PARTS: "20"
+
+jobs:
+  prep:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.job.outputs.sha }}
+      parts: ${{ steps.job.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Read the job
+        id: job
+        run: |
+          sha=$(python3 -c "import json;print(json.load(open('job.json'))['content_sha'])")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "bad job"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "parts=$(python3 -c "import json;print(json.dumps(list(range($PARTS))))")" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/fetch-content
+        with: { sha: "${{ steps.job.outputs.sha }}", key: "${{ secrets.CONTENT_KEY }}", repo: "${{ env.CONTENT_REPO }}" }
+      - name: Check the project
+        run: |
+          name=$(sed -n 's/.*\[render3d shorts3d\/\([a-z0-9_-]*\)\].*/\1/p' "$RUNNER_TEMP/msg" | head -1)
+          [ -n "$name" ] && [ -d "content/shorts3d/$name/src" ] || { echo "no [render3d shorts3d/<name>] marker or no such folder"; exit 1; }
+          echo "project found"
+      - name: Make the release for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "r3d-${GITHUB_RUN_ID}" --prerelease --title "r3d-${GITHUB_RUN_ID}" --notes "Encrypted slices of a private 3D render. Only the owner's keys open them."
+          # keep the newest 3 runs
+          gh release list --limit 100 --json tagName,createdAt -q '[.[]|select(.tagName|startswith("r3d-"))]|sort_by(.createdAt)|reverse|.[3:]|.[].tagName' \
+            | while read -r t; do gh release delete "$t" -y --cleanup-tag; done
+
+  frames:
+    needs: prep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.prep.outputs.parts) }}
+    defaults:
+      run:
+        working-directory: shorts3d
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/fetch-content
+        with: { sha: "${{ needs.prep.outputs.sha }}", key: "${{ secrets.CONTENT_KEY }}", repo: "${{ env.CONTENT_REPO }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: shorts3d/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - name: Install the project
+        run: |
+          name=$(sed -n 's/.*\[render3d shorts3d\/\([a-z0-9_-]*\)\].*/\1/p' "$RUNNER_TEMP/msg" | head -1)
+          cp -r "../content/shorts3d/$name/src" "src/videos/$name"
+          scripts/pick.sh "$name" > /dev/null && echo "installed"
+      - name: Render slice
+        run: |
+          mkdir -p out
+          node scripts/render-range.mjs out/part.mp4 "${{ matrix.part }}" "$PARTS" swangle 2 2>&1 | tee out/render.log | grep -E --line-buffered "^(slice|frames|done)" || true
+          [ -s out/part.mp4 ] || { echo "slice failed (log is in the encrypted part-NN.log.age)"; exit 1; }
+      - name: Encrypt and attach
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          rcpt=(); for k in ../keys/*.age.pub; do rcpt+=(-r "$(cat "$k")"); done
+          p=$(printf 'part-%02d' "${{ matrix.part }}")
+          if [ -s out/part.mp4 ]; then age "${rcpt[@]}" -o "$p.mp4.age" out/part.mp4; gh release upload "r3d-${GITHUB_RUN_ID}" "$p.mp4.age" --clobber; fi
+          if [ -f out/render.log ]; then age "${rcpt[@]}" -o "$p.log.age" out/render.log; gh release upload "r3d-${GITHUB_RUN_ID}" "$p.log.age" --clobber; fi
+
+  audio:
+    needs: prep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/fetch-content
+        with: { sha: "${{ needs.prep.outputs.sha }}", key: "${{ secrets.CONTENT_KEY }}", repo: "${{ env.CONTENT_REPO }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Mix the soundtrack (log kept private)
+        run: |
+          pip install -q numpy scipy
+          name=$(sed -n 's/.*\[render3d shorts3d\/\([a-z0-9_-]*\)\].*/\1/p' "$RUNNER_TEMP/msg" | head -1)
+          d="content/shorts3d/$name"
+          cp shorts3d/audio/{dsp,instruments,sfx_gen}.py "$d/audio/"
+          python "$d/audio/mix.py" "$RUNNER_TEMP/mix.wav" "$d/voice" > "$RUNNER_TEMP/mix.log" 2>&1 || { echo "mix failed"; exit 1; }
+          echo "mixed"
+      - name: Encrypt and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          rcpt=(); for k in keys/*.age.pub; do rcpt+=(-r "$(cat "$k")"); done
+          tar -C "$RUNNER_TEMP" -cf - mix.wav mix.log | age "${rcpt[@]}" -o audio.tar.age
+          gh release upload "r3d-${GITHUB_RUN_ID}" audio.tar.age --clobber
+
+  report:
+    needs: [prep, frames, audio]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/fetch-content
+        if: needs.prep.outputs.sha != ''
+        with: { sha: "${{ needs.prep.outputs.sha }}", key: "${{ secrets.CONTENT_KEY }}", repo: "${{ env.CONTENT_REPO }}" }
+      - name: Report status to the private repo
+        if: needs.prep.outputs.sha != ''
+        env:
+          RESULT: prep=${{ needs.prep.result }} frames=${{ needs.frames.result }} audio=${{ needs.audio.result }}
+        run: |
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+          d=$(mktemp -d) && cd "$d" && git init -q -b ci-status
+          { echo "3d run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT  $(date -u +%FT%TZ)"; echo "$RESULT"; echo "fetch: avs-fetch3d $GITHUB_RUN_ID"; } > status.txt
+          git add status.txt && git -c user.name=auto-video-studio -c user.email=bot@users.noreply.github.com commit -qm "ci status $GITHUB_RUN_ID"
+          git push -qf "git@github.com:${CONTENT_REPO}.git" HEAD:refs/heads/ci-status

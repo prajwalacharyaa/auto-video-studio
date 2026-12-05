@@ -1,0 +1,37 @@
+name: Fetch private content
+description: >
+  Check out one commit of the private content repo into ./content with the read-only deploy key, and keep the commit
+  message in $RUNNER_TEMP/msg (a file, not an env var: env vars are printed in public logs).
+inputs:
+  sha: { description: "content commit", required: true }
+  key: { description: "CONTENT_KEY secret (OpenSSH private key)", required: true }
+  repo: { description: "owner/name of the content repo", required: true }
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CONTENT_KEY: ${{ inputs.key }}
+        SHA: ${{ inputs.sha }}
+        REPO: ${{ inputs.repo }}
+      run: |
+        set -e
+        [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "bad content sha"; exit 1; }
+        install -m 700 -d ~/.ssh
+        # rebuild the key from its base64 body: survives pasted CRLFs, spaces or lost line breaks
+        python3 - > ~/.ssh/content <<'PY'
+        import os, re, textwrap
+        k = os.environ["CONTENT_KEY"]
+        tag = "OPENSSH " + "PRIVATE " + "KEY"
+        body = k.split("BEGIN " + tag + "-----")[-1].split("-----END")[0]
+        body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+        print("-----BEGIN " + tag + "-----"); print("\n".join(textwrap.wrap(body, 70))); print("-----END " + tag + "-----")
+        PY
+        chmod 600 ~/.ssh/content
+        ssh-keygen -y -f ~/.ssh/content > /dev/null || { echo "CONTENT_KEY secret is not a complete key"; exit 1; }
+        ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+        export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+        git init -q content && cd content
+        git remote add origin "git@github.com:${REPO}.git"
+        git fetch -q --depth 1 origin "$SHA" && git checkout -q FETCH_HEAD
+        git log -1 --format=%B > "$RUNNER_TEMP/msg"
