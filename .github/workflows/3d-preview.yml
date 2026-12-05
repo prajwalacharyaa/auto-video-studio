@@ -1,0 +1,56 @@
+name: 3D preview stills
+
+# Look-check stills of a public 3D short (shorts3d/src/videos/<video>), attached to the "previews" release.
+on:
+  workflow_dispatch:
+    inputs:
+      video: { description: "folder under shorts3d/src/videos", default: bridge }
+      frames: { description: "comma-separated frames", default: "400,1000" }
+      gl: { description: "WebGL modes to try (space-separated)", default: "swangle angle angle-egl vulkan" }
+  push:
+    branches: [main]
+    paths: [shorts3d/**, .github/workflows/3d-preview.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: 3d-preview
+  cancel-in-progress: true
+
+jobs:
+  stills:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: shorts3d
+    env:
+      VIDEO: ${{ inputs.video || 'bridge' }}
+      FRAMES: ${{ inputs.frames || '400,1000' }}
+      GLS: ${{ inputs.gl || 'swangle angle angle-egl vulkan' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: shorts3d/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: scripts/pick.sh "$VIDEO"
+      - name: Stills
+        run: |
+          mkdir -p out
+          for g in $GLS; do
+            echo "::group::gl=$g"
+            timeout 900 node scripts/stills.mjs "out/${VIDEO}_${g}_" "$FRAMES" 0.5 "$g" || echo "gl=$g failed"
+            echo "::endgroup::"
+          done
+          ls -la out
+      - name: Attach to the previews release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd out && zip -q "../preview-${GITHUB_RUN_ID}.zip" *.jpg && cd ..
+          gh release view previews >/dev/null 2>&1 || gh release create previews --prerelease --title previews --notes "Look-check stills of the public 3D examples."
+          gh release upload previews "preview-${GITHUB_RUN_ID}.zip" --clobber
+          gh release view previews --json assets -q '.assets|sort_by(.createdAt)|reverse|.[8:]|.[].name' | while read -r a; do gh release delete-asset previews "$a" -y; done

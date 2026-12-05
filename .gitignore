@@ -9,3 +9,5 @@ uploads/
 voicepicker/cache/
 .ttscache/
 node_modules/
+shorts3d/out/
+shorts3d/src/current.ts

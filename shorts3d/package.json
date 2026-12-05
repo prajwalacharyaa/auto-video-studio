@@ -1,0 +1,1 @@
+{"name":"shorts3d","private":true,"version":"0.0.1","type":"module","dependencies":{"remotion":"4.0.548","@remotion/three":"4.0.548","@remotion/cli":"4.0.548","three":"0.187.0","@react-three/fiber":"9.8.2","react":"19.3.1","react-dom":"19.3.1","@react-three/postprocessing":"3.2.2","postprocessing":"6.39.6","@types/three":"0.187.0","@types/react":"19.2.2","typescript":"5.9.3"}}
