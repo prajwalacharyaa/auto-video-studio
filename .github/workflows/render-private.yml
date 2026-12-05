@@ -63,7 +63,7 @@ jobs:
           [ -n "$spec" ] && [ -f "$spec" ] || { echo "no [render videos/<name>.yml] marker"; exit 1; }
           printf '%s' "$spec" > "$RUNNER_TEMP/spec"     # a file, not $GITHUB_ENV: env vars are printed in public logs
           case "$msg" in *"[publish]"*) touch "$RUNNER_TEMP/publish";; esac
-          mkdir -p pipeline && cp -rn ../pipeline/. pipeline/   # the content repo's own pipeline files win; the engine fills the gaps
+          mkdir -p pipeline && cp -r --update=none ../pipeline/. pipeline/   # the content repo's own pipeline files win; the engine fills the gaps
       - uses: ./.github/actions/setup-engine
         id: setup
         with: { workdir: content }
