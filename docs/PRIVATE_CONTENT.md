@@ -12,7 +12,8 @@ in public:
    (`CONTENT_KEY` secret = a deploy key on the private repo). The commit's
    message names the spec, `[render videos/<name>.yml]`, plus `[publish]` if it
    should go to YouTube.
-3. **The render.** This repo's `pipeline/` renders it. The log goes to a file,
+3. **The render.** This repo's `pipeline/` renders it (files of the same name in
+   the private repo's own `pipeline/` take precedence, so a channel can keep its tweaks). The log goes to a file,
    not the public log.
 4. **The result.** mp4, captions and log are packed and encrypted with
    [age](https://age-encryption.org) to every public key in `keys/`, then
