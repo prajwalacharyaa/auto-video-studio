@@ -34,10 +34,12 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "bad job"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Fetch the private content (read key)
+        id: fetch
         env:
           CONTENT_KEY: ${{ secrets.CONTENT_KEY }}
           SHA: ${{ steps.job.outputs.sha }}
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/steps.log") 2>&1
           set -e
           install -m 700 -d ~/.ssh
           # rebuild the key from its base64 body: survives pasted CRLFs, spaces or lost line breaks
@@ -63,19 +65,23 @@ jobs:
           case "$msg" in *"[publish]"*) echo "PUBLISH=1" >> "$GITHUB_ENV";; esac
           mkdir -p pipeline && cp -rn ../pipeline/. pipeline/   # the content repo's own pipeline files win; the engine fills the gaps
       - uses: ./.github/actions/setup-engine
+        id: setup
         with: { workdir: content }
       - name: Render (log kept private)
+        id: render
         working-directory: content
         run: |
           set -o pipefail
           mkdir -p out
           if python pipeline/build.py "$SPEC" > out/build.log 2>&1; then echo "render ok"; else echo "render FAILED (log is in the encrypted result)"; echo FAILED=1 >> "$GITHUB_ENV"; fi
       - name: Encrypt and attach
+        id: encrypt
         working-directory: content
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}     # this repo, not the content checkout we are standing in
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/steps.log") 2>&1
           set -e
           sudo apt-get install -y -qq age > /dev/null
           rcpt=(); for k in ../keys/*.age.pub; do rcpt+=(-r "$(cat "$k")"); done
@@ -87,9 +93,11 @@ jobs:
           gh release view outputs --json assets -q '.assets|sort_by(.createdAt)|reverse|.[6:]|.[].name' | while read -r a; do gh release delete-asset outputs "$a" -y; done
           echo "result: $name"
       - name: Hand over for publishing
+        id: handover
         if: env.PUBLISH == '1' && env.FAILED != '1'
         working-directory: content
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/steps.log") 2>&1
           set -e
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
           git fetch -q --depth 1 origin main && git checkout -q -B main FETCH_HEAD
@@ -100,3 +108,19 @@ jobs:
       - name: Fail if the render failed
         if: env.FAILED == '1'
         run: exit 1
+      - name: Report status to the private repo
+        if: always()
+        env:
+          RESULT: >-
+            job=${{ steps.job.outcome }} fetch=${{ steps.fetch.outcome }} setup=${{ steps.setup.outcome }}
+            render=${{ steps.render.outcome }} failed_build=${{ env.FAILED }} encrypt=${{ steps.encrypt.outcome }}
+            handover=${{ steps.handover.outcome }}
+        run: |
+          [ -f ~/.ssh/content ] || exit 0
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
+          d=$(mktemp -d) && cd "$d" && git init -q -b ci-status
+          { echo "run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT  $(date -u +%FT%TZ)"; echo "$RESULT"
+            echo "--- step output (tail)"; tail -n 60 "$RUNNER_TEMP/steps.log" 2>/dev/null
+            echo "--- build log (tail)"; tail -n 80 "$GITHUB_WORKSPACE/content/out/build.log" 2>/dev/null; } > status.txt
+          git add status.txt && git -c user.name=auto-video-studio -c user.email=bot@users.noreply.github.com commit -qm "ci status $GITHUB_RUN_ID"
+          git push -qf "git@github.com:${CONTENT_REPO}.git" HEAD:refs/heads/ci-status
