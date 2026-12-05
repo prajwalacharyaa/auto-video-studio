@@ -72,6 +72,11 @@ const Inner: React.FC<{ id: number; kit: Kit }> = ({ id, kit }) => {
       {on.grain ? <primitive object={fx.grain} dispose={null} /> : null}
     </EffectComposer>
   ), [fx, on]);
+  // The post chain attaches after R3F's first render of a fresh tab, so that first frame came out blank (software
+  // WebGL, Remotion headless). Hold the frame until the composer exists, then render it once more.
+  const { advance } = useThree();
+  const [hold] = useState(() => delayRender("post chain ready"));
+  useEffect(() => { requestAnimationFrame(() => { advance(performance.now()); continueRender(hold); }); }, [advance, hold]);
   const cam = camera as THREE.PerspectiveCamera;
   target.copy(world.update(id, f, cam, scene));
   noInkFallback(world.root);
