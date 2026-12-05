@@ -40,7 +40,17 @@ jobs:
         run: |
           set -e
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$CONTENT_KEY" > ~/.ssh/content && chmod 600 ~/.ssh/content
+          # rebuild the key from its base64 body: survives pasted CRLFs, spaces or lost line breaks
+          python3 - > ~/.ssh/content <<'PY'
+          import os, re, textwrap
+          k = os.environ["CONTENT_KEY"]
+          tag = "OPENSSH " + "PRIVATE " + "KEY"
+          body = k.split("BEGIN " + tag + "-----")[-1].split("-----END")[0]
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+          print("-----BEGIN " + tag + "-----"); print("\n".join(textwrap.wrap(body, 70))); print("-----END " + tag + "-----")
+          PY
+          chmod 600 ~/.ssh/content
+          ssh-keygen -y -f ~/.ssh/content > /dev/null || { echo "CONTENT_KEY secret is not a complete key: paste the whole file again"; exit 1; }
           ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/content -o IdentitiesOnly=yes"
           git init -q content && cd content
